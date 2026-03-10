@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Storage;
 
 class Inscripcion extends Model
 {
+    protected $table = 'inscripciones';
+
     protected $fillable = [
         'user_id',
         'tipo',
@@ -16,6 +18,12 @@ class Inscripcion extends Model
         'ruta_comprobante',
         'fecha_confirmacion',
         'validado_por',
+    ];
+
+    protected $appends = [
+        'comprobante_url',
+        'tipo_label',
+        'estado_badge',
     ];
 
     protected $casts = [
