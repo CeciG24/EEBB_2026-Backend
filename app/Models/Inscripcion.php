@@ -48,9 +48,27 @@ class Inscripcion extends Model
     // URL pública del comprobante lista para mandarla a React
     public function getComprobanteUrlAttribute(): ?string
     {
-        return $this->ruta_comprobante
-            ? Storage::url($this->ruta_comprobante)
-            : null;
+        if (!$this->ruta_comprobante) {
+            \Log::info('[Inscripcion] ruta_comprobante es nulo para id:', ['id' => $this->id]);
+            return null;
+        }
+
+        // Generar URL relativa con Storage::url()
+        $relativeUrl = Storage::url($this->ruta_comprobante);
+        
+        // Convertir a URL absoluta (http://localhost:8000/storage/...)
+        // Esto es importante para que React (en localhost:3001) pueda acceder
+        $absoluteUrl = url($relativeUrl);
+        
+        \Log::info('[Inscripcion] Generando URL del comprobante', [
+            'id' => $this->id,
+            'ruta_comprobante' => $this->ruta_comprobante,
+            'relative_url' => $relativeUrl,
+            'absolute_url' => $absoluteUrl,
+            'file_exists' => Storage::disk('public')->exists($this->ruta_comprobante),
+        ]);
+
+        return $absoluteUrl;
     }
 
     // Etiqueta legible del tipo

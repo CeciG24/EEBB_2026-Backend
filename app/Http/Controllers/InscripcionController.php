@@ -31,9 +31,16 @@ class InscripcionController extends Controller
      */
     public function actualizarInscripcion(Request $request)
     {
+        \Log::info('[InscripcionController] Solicitud recibida', [
+            'user_id' => $request->user()->id,
+            'has_file' => $request->hasFile('ruta_comprobante'),
+            'files' => $request->files->keys(),
+        ]);
+
         $inscripcion = Inscripcion::where('user_id', $request->user()->id)->first();
 
         if (!$inscripcion) {
+            \Log::warning(' No se encontró inscripción para user_id:', ['user_id' => $request->user()->id]);
             return response()->json([
                 'error' => 'No tienes una inscripción registrada.',
             ], 404);
@@ -43,26 +50,62 @@ class InscripcionController extends Controller
             'ruta_comprobante' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ]);
 
+        \Log::info('Validación exitosa', [
+            'validated' => $validated,
+        ]);
+
         $data = [];
 
         if ($request->hasFile('ruta_comprobante')) {
+            \Log::info('Archivo detectado', [
+                'original_name' => $request->file('ruta_comprobante')->getClientOriginalName(),
+                'size' => $request->file('ruta_comprobante')->getSize(),
+                'mime_type' => $request->file('ruta_comprobante')->getMimeType(),
+            ]);
+
             // Eliminar comprobante anterior si existe
             if ($inscripcion->ruta_comprobante) {
+                \Log::info('Eliminando comprobante anterior:', ['path' => $inscripcion->ruta_comprobante]);
                 Storage::disk('public')->delete($inscripcion->ruta_comprobante);
             }
 
             // Guardar nuevo comprobante en storage/app/public/comprobantes
             $path = $request->file('ruta_comprobante')
                 ->store('comprobantes', 'public');
+            
+            \Log::info('Archivo guardado exitosamente', [
+                'path' => $path,
+                'full_path' => Storage::disk('public')->path($path),
+                'exists' => Storage::disk('public')->exists($path),
+            ]);
+
             $data['ruta_comprobante'] = $path;
-            // El estado sigue siendo "pendiente" hasta que el admin confirme o rechace
+            
+            // Si el estado anterior era "rechazado", cambiar a "pendiente" para que admin revise de nuevo
+            if ($inscripcion->estado === 'rechazado') {
+                \Log::info('Cambio de estado: rechazado → pendiente (nuevo comprobante subido)', [
+                    'id' => $inscripcion->id,
+                    'usuario' => $inscripcion->alumno->name,
+                ]);
+                $data['estado'] = 'pendiente';
+            }
+        } else {
+            \Log::warning('No hay archivo en la solicitud');
         }
 
         $inscripcion->update($data);
+        
+        $inscripcionActualizada = $inscripcion->fresh()->load(['alumno', 'validador']);
+        
+        \Log::info('Inscripción actualizada', [
+            'id' => $inscripcionActualizada->id,
+            'ruta_comprobante' => $inscripcionActualizada->ruta_comprobante,
+            'comprobante_url' => $inscripcionActualizada->comprobante_url,
+        ]);
 
         return response()->json([
             'message' => 'Comprobante subido correctamente.',
-            'inscripcion' => $inscripcion->fresh()->load(['alumno', 'validador']),
+            'inscripcion' => $inscripcionActualizada,
         ]);
     }
 
@@ -130,7 +173,13 @@ class InscripcionController extends Controller
      */
     public function cambiarEstado(Request $request, $id)
     {
+        \Log::info('[InscripcionController] Solicitud cambiarEstado', [
+            'inscripcion_id' => $id,
+            'admin_id' => $request->user()->id,
+        ]);
+
         if (!$request->user()->esAdmin()) {
+            \Log::warning(' Usuario no es admin');
             return response()->json([
                 'error' => 'No tienes permisos para acceder a este recurso.',
             ], 403);
@@ -139,30 +188,43 @@ class InscripcionController extends Controller
         $inscripcion = Inscripcion::find($id);
 
         if (!$inscripcion) {
+            \Log::warning(' Inscripción no encontrada', ['id' => $id]);
             return response()->json(['error' => 'Inscripción no encontrada.'], 404);
         }
 
         $validated = $request->validate([
-            'estado' => 'required|in:pendiente,confirmado,rechazada',
+            'estado' => 'required|in:pendiente,confirmado,rechazado',
         ]);
+
+        \Log::info('Estado validado', ['estado' => $validated['estado']]);
 
         $data = ['estado' => $validated['estado']];
         if ($validated['estado'] === 'confirmado') {
             $data['fecha_confirmacion'] = now();
             $data['validado_por'] = $request->user()->id;
-        } elseif ($validated['estado'] === 'rechazada') {
+            \Log::info('Inscripción confirmada', ['admin' => $request->user()->name]);
+        } elseif ($validated['estado'] === 'rechazado') {
             // Cuando se rechaza, se elimina el comprobante para que el usuario suba uno nuevo
             if ($inscripcion->ruta_comprobante) {
+                \Log::info('Eliminando comprobante rechazado', ['path' => $inscripcion->ruta_comprobante]);
                 Storage::disk('public')->delete($inscripcion->ruta_comprobante);
                 $data['ruta_comprobante'] = null;
             }
         }
 
         $inscripcion->update($data);
+        
+        $inscripcionActualizada = $inscripcion->fresh()->load(['alumno', 'validador']);
+
+        \Log::info('Estado cambio exitosamente', [
+            'id' => $inscripcionActualizada->id,
+            'nuevo_estado' => $inscripcionActualizada->estado,
+            'comprobante' => $inscripcionActualizada->ruta_comprobante,
+        ]);
 
         return response()->json([
             'message' => 'Estado actualizado correctamente.',
-            'inscripcion' => $inscripcion->load('alumno', 'validador'),
+            'inscripcion' => $inscripcionActualizada,
         ]);
     }
 

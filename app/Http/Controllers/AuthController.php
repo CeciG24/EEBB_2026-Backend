@@ -59,7 +59,6 @@ class AuthController extends Controller
                 'user'  => $this->formatUser($user),
             ], 201);
         } catch (\Illuminate\Validation\ValidationException $e) {
-            // Laravel automáticamente devuelve 422 con los errores
             throw $e;
         } catch (\Exception $e) {
             return response()->json([
