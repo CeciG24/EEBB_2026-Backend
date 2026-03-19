@@ -46,6 +46,16 @@ class User extends Authenticatable
         return $this->hasMany(Inscripcion::class, 'validado_por');
     }
 
+    public function trabajos()
+    {
+        return $this->hasMany(Trabajo::class, 'user_id');
+    }
+
+    public function trabajosRevisados()
+    {
+        return $this->hasMany(Trabajo::class, 'revisado_por');
+    }
+
     // ── Helpers de rol ─────────────────────────────────────
 
     public function esAdmin(): bool

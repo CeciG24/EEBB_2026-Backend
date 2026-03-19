@@ -24,8 +24,10 @@ class AuthController extends Controller
                 'nivel'                 => 'required|in:preparatoria,universidad',
                 'licenciatura'          => 'required|string|max:255',
                 'semestre'              => 'nullable|integer|min:1|max:12',
-                'tipo_inscripcion'      => 'required|in:asistente,participante_activo,experiencia_total',
+                'tipo_inscripcion'      => 'required|in:asistente,participante_activo,experiencia_total,admin',
             ]);
+
+            $isAdminRegistration = $validated['tipo_inscripcion'] === 'admin';
 
             // Crear usuario
             $user = User::create([
@@ -37,19 +39,20 @@ class AuthController extends Controller
                 'licenciatura'      => $validated['licenciatura'],
                 'semestre'          => $validated['semestre'] ?? null,
                 'tipo_inscripcion'  => $validated['tipo_inscripcion'],
-                'rol'               => 'alumno',
+                'rol'               => $isAdminRegistration ? 'admin' : 'alumno',
             ]);
 
-            // Crear inscripción asociada
-            $monto = $this->calcularMonto($validated['tipo_inscripcion'], $validated['nivel']);
-            
-            Inscripcion::create([
-                'user_id'     => $user->id,
-                'tipo'        => $validated['tipo_inscripcion'],
-                'nivel'       => $validated['nivel'],
-                'monto'       => $monto,
-                'estado'      => 'pendiente',
-            ]);
+            if (!$isAdminRegistration) {
+                $monto = $this->calcularMonto($validated['tipo_inscripcion'], $validated['nivel']);
+
+                Inscripcion::create([
+                    'user_id'     => $user->id,
+                    'tipo'        => $validated['tipo_inscripcion'],
+                    'nivel'       => $validated['nivel'],
+                    'monto'       => $monto,
+                    'estado'      => 'pendiente',
+                ]);
+            }
 
             // Generar token
             $token = $user->createToken('auth_token')->plainTextToken;

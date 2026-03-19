@@ -8,6 +8,57 @@ use Illuminate\Support\Facades\Storage;
 
 class InscripcionController extends Controller
 {
+    private function calcularMonto(string $tipo, string $nivel): float
+    {
+        $precios = [
+            'asistente' => [
+                'preparatoria' => 150,
+                'universidad'  => 300,
+            ],
+            'participante_activo' => [
+                'preparatoria' => 450,
+                'universidad'  => 450,
+            ],
+            'experiencia_total' => [
+                'preparatoria' => 600,
+                'universidad'  => 600,
+            ],
+        ];
+
+        return $precios[$tipo][$nivel] ?? 0;
+    }
+
+    private function sincronizarInscripcionConUsuario(Inscripcion $inscripcion, Request $request): Inscripcion
+    {
+        $tipoUsuario = $request->user()->tipo_inscripcion;
+        $nivelUsuario = $request->user()->nivel;
+
+        if (!in_array($tipoUsuario, ['asistente', 'participante_activo', 'experiencia_total'], true)) {
+            return $inscripcion;
+        }
+
+        $cambios = [];
+        if ($inscripcion->tipo !== $tipoUsuario) {
+            $cambios['tipo'] = $tipoUsuario;
+        }
+
+        if ($inscripcion->nivel !== $nivelUsuario) {
+            $cambios['nivel'] = $nivelUsuario;
+        }
+
+        $montoEsperado = $this->calcularMonto($tipoUsuario, $nivelUsuario);
+        if ((float) $inscripcion->monto !== (float) $montoEsperado) {
+            $cambios['monto'] = $montoEsperado;
+        }
+
+        if (!empty($cambios)) {
+            $inscripcion->update($cambios);
+            $inscripcion = $inscripcion->fresh();
+        }
+
+        return $inscripcion;
+    }
+
     /**
      * Obtener inscripción del usuario autenticado
      */
@@ -22,6 +73,8 @@ class InscripcionController extends Controller
                 'error' => 'No tienes una inscripción registrada.',
             ], 404);
         }
+
+        $inscripcion = $this->sincronizarInscripcionConUsuario($inscripcion, $request)->load(['alumno', 'validador']);
 
         return response()->json($inscripcion);
     }
@@ -45,6 +98,8 @@ class InscripcionController extends Controller
                 'error' => 'No tienes una inscripción registrada.',
             ], 404);
         }
+
+        $inscripcion = $this->sincronizarInscripcionConUsuario($inscripcion, $request);
 
         $validated = $request->validate([
             'ruta_comprobante' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
